@@ -1,47 +1,48 @@
 require('dotenv').config();
 const express = require('express');
 const cors = require('cors');
-const mongoose = require('mongoose');
+const { connectDatabase, closeDatabase } = require('./db');
 
 const productRoutes = require('./routes/products');
 const authRoutes = require('./routes/auth');
 const orderRoutes = require('./routes/orders');
+const contactRoutes = require('./routes/contact');
 const { seedIfEmpty } = require('./seed');
+const { sendError } = require('./utils/apiResponse');
 
 const app = express();
 
 app.use(cors());
-app.use(express.json());
+app.use(express.json({ limit: '10mb' }));
 
 app.get('/api/health', (req, res) => {
-  res.json({ ok: true });
+  res.json({ ok: true, service: 'corner-goods-api', timestamp: new Date().toISOString() });
 });
 
 app.use('/api/products', productRoutes);
 app.use('/api/auth', authRoutes);
 app.use('/api/orders', orderRoutes);
+app.use('/api/contact', contactRoutes);
+
+app.use('/api', (req, res) => {
+  sendError(res, 404, 'ROUTE_NOT_FOUND', `API endpoint ${req.method} ${req.originalUrl} not found.`);
+});
 
 const PORT = process.env.PORT || 5000;
 
 if (require.main === module) {
-  const mongoUri = process.env.MONGO_URI;
-  if (!mongoUri) {
-    console.error('Please set MONGO_URI in server/.env');
-    process.exit(1);
-  }
-
-  mongoose
-    .connect(mongoUri)
+  connectDatabase()
     .then(async () => {
       console.log('Connected to MongoDB');
       await seedIfEmpty();
       app.listen(PORT, () => {
-        console.log(`Server running on http://localhost:${PORT}`);
+        console.log(`Server running on port ${PORT}`);
       });
     })
-    .catch((err) => {
-      console.error('MongoDB connection failed:', err.message);
-      process.exit(1);
+    .catch(async (error) => {
+      await closeDatabase();
+      console.error('MongoDB startup failed:', error.message);
+      process.exitCode = 1;
     });
 }
 

@@ -1,4 +1,5 @@
 const jwt = require('jsonwebtoken');
+const { sendError } = require('../utils/apiResponse');
 
 const JWT_SECRET = process.env.JWT_SECRET || 'local_dev_secret_123'; // fallback for local dev
 
@@ -7,7 +8,7 @@ function authRequired(req, res, next) {
   const token = header.startsWith('Bearer ') ? header.slice(7) : null;
 
   if (!token) {
-    return res.status(401).json({ message: 'Please log in first.' });
+    return sendError(res, 401, 'UNAUTHORIZED', 'Please log in first.');
   }
 
   try {
@@ -15,7 +16,7 @@ function authRequired(req, res, next) {
     req.user = decoded;
     next();
   } catch (err) {
-    return res.status(401).json({ message: 'Session expired, please log in again.' });
+    return sendError(res, 401, 'SESSION_EXPIRED', 'Session expired, please log in again.');
   }
 }
 
