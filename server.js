@@ -7,7 +7,6 @@ const productRoutes = require('./routes/products');
 const authRoutes = require('./routes/auth');
 const orderRoutes = require('./routes/orders');
 const contactRoutes = require('./routes/contact');
-const { seedIfEmpty } = require('./seed');
 const { sendError } = require('./utils/apiResponse');
 
 const app = express();
@@ -15,8 +14,8 @@ const app = express();
 app.use(cors());
 app.use(express.json({ limit: '10mb' }));
 
-app.get('/api/health', (req, res) => {
-  res.json({ ok: true, service: 'corner-goods-api', timestamp: new Date().toISOString() });
+app.get('/', (req, res) => {
+  res.json({ ok: true, service: 'UniExpress api', timestamp: new Date().toISOString() });
 });
 
 app.use('/api/products', productRoutes);
@@ -34,7 +33,6 @@ if (require.main === module) {
   connectDatabase()
     .then(async () => {
       console.log('Connected to MongoDB');
-      await seedIfEmpty();
       app.listen(PORT, () => {
         console.log(`Server running on port ${PORT}`);
       });

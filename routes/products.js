@@ -118,12 +118,12 @@ router.get('/', async (req, res) => {
 
 router.get('/:id', async (req, res) => {
   try {
-    if (!ObjectId.isValid(req.params.id)) {
-      return sendError(res, 404, 'PRODUCT_NOT_FOUND', 'Product not found.');
-    }
-    const product = await getDatabase()
-      .collection('products')
-      .findOne({ _id: new ObjectId(req.params.id) });
+    const rawId = req.params.id;
+    const query = ObjectId.isValid(rawId)
+      ? { $or: [{ _id: rawId }, { _id: new ObjectId(rawId) }] }
+      : { _id: rawId };
+
+    const product = await getDatabase().collection('products').findOne(query);
     if (!product) {
       return sendError(res, 404, 'PRODUCT_NOT_FOUND', 'Product not found.');
     }

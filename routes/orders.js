@@ -76,40 +76,54 @@ router.post('/', authRequired, async (req, res) => {
     }
 
     const cleanItems = [];
+    const lookupIds = [];
     for (const item of items) {
-      const id = item?.productId || item?._id;
+      const rawId = item?.productId ?? item?._id;
+      const id = typeof rawId === 'string' ? rawId.trim() : '';
       const qty = Number(item?.qty);
-      if (!ObjectId.isValid(id) || !Number.isInteger(qty) || qty < 1) {
+      if (!id || !Number.isInteger(qty) || qty < 1) {
         if (claimedKey) {
           await db.collection('idempotency_keys').deleteOne({ userId: req.user.id, key: idempotencyKey });
         }
         return sendError(res, 422, 'INVALID_CART_ITEM', 'Invalid item in cart.');
       }
-      cleanItems.push({ id: new ObjectId(id), qty });
+      cleanItems.push({ id, qty });
+      lookupIds.push(id);
+      if (/^[a-fA-F0-9]{24}$/.test(id)) {
+        lookupIds.push(new ObjectId(id));
+      }
     }
 
     const productsCollection = db.collection('products');
     const dbProducts = await productsCollection
-      .find({ _id: { $in: cleanItems.map((item) => item.id) } })
+      .find({ _id: { $in: lookupIds } })
       .toArray();
-    const byId = new Map(dbProducts.map((p) => [p._id.toString(), p]));
+    const byId = new Map(dbProducts.map((p) => [String(p._id), p]));
 
     const orderItems = [];
     let total = 0;
 
+    const missingProductIds = [];
     for (const item of cleanItems) {
-      const product = byId.get(item.id.toString());
-      if (!product) {
-        if (claimedKey) {
-          await db.collection('idempotency_keys').deleteOne({ userId: req.user.id, key: idempotencyKey });
-        }
-        return sendError(
-          res,
-          400,
-          'PRODUCT_MISSING',
-          'One of the products in your cart no longer exists.'
-        );
+      if (!byId.get(item.id) && !byId.get(item.id.toLowerCase())) {
+        missingProductIds.push(item.id);
       }
+    }
+    if (missingProductIds.length > 0) {
+      if (claimedKey) {
+        await db.collection('idempotency_keys').deleteOne({ userId: req.user.id, key: idempotencyKey });
+      }
+      return sendError(
+        res,
+        400,
+        'PRODUCT_MISSING',
+        'One of the products in your cart no longer exists.',
+        { missingProductIds }
+      );
+    }
+
+    for (const item of cleanItems) {
+      const product = byId.get(item.id) || byId.get(item.id.toLowerCase());
       if (typeof product.stock === 'number' && product.stock < item.qty) {
         if (claimedKey) {
           await db.collection('idempotency_keys').deleteOne({ userId: req.user.id, key: idempotencyKey });
@@ -122,6 +136,7 @@ router.post('/', authRequired, async (req, res) => {
         );
       }
 
+      item.dbId = product._id;
       orderItems.push({
         product: product._id,
         name: product.name || product.title || 'Product',
@@ -140,20 +155,20 @@ router.post('/', authRequired, async (req, res) => {
     const decremented = [];
     for (const item of cleanItems) {
       const updateResult = await productsCollection.updateOne(
-        { _id: item.id, $or: [{ stock: { $gte: item.qty } }, { stock: { $exists: false } }] },
+        { _id: item.dbId, $or: [{ stock: { $gte: item.qty } }, { stock: { $exists: false } }] },
         { $inc: { stock: -item.qty }, $set: { updatedAt: new Date() } }
       );
       if (updateResult.modifiedCount === 0) {
         for (const rollback of decremented) {
           await productsCollection.updateOne(
-            { _id: rollback.id },
+            { _id: rollback.dbId },
             { $inc: { stock: rollback.qty } }
           );
         }
         if (claimedKey) {
           await db.collection('idempotency_keys').deleteOne({ userId: req.user.id, key: idempotencyKey });
         }
-        const failedProduct = byId.get(item.id.toString());
+        const failedProduct = byId.get(item.id) || byId.get(item.id.toLowerCase());
         return sendError(
           res,
           409,
@@ -200,7 +215,7 @@ router.post('/', authRequired, async (req, res) => {
   }
 });
 
-// Get orders for logged-in user (supports optional pagination and status filter)
+// Get orders for logged-in user
 router.get('/', authRequired, async (req, res) => {
   try {
     if (!ObjectId.isValid(req.user.id)) {
@@ -245,7 +260,7 @@ router.get('/', authRequired, async (req, res) => {
   }
 });
 
-// Get single order for logged-in user
+// Get single order 
 router.get('/:id', authRequired, async (req, res) => {
   try {
     if (!ObjectId.isValid(req.params.id) || !ObjectId.isValid(req.user.id)) {
